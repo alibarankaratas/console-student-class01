@@ -1,0 +1,103 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Threading.Tasks;
+using DAL.Models;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Data.SqlClient;
+
+namespace DAL.Data
+{
+    public class StudentRepository : Interfaces.IStudentRepository
+    {
+        private readonly string _connectionString;
+
+        public StudentRepository(IConfiguration configuration)
+        {
+            _connectionString = configuration.GetConnectionString("DefaultConnection")
+                ?? throw new InvalidOperationException("Connection string 'DefaultConnection' was not found");
+        }
+
+
+        public async Task<IReadOnlyList<Models.Student>> GetAllAsync()
+        {
+            var students = new List<Student>();
+            const string sql = """
+                               INSERT INTO StudentID, StudentName, StudentSurename, StudentEmail 
+                               FROM Student
+                               ORDER BY StudentName
+                               """;
+            await using var connection = new SqlConnection(_connectionString);
+            await using var command = new SqlCommand(sql, connection);
+
+            await connection.OpenAsync();
+            await using var reader = await command.ExecuteReaderAsync();
+
+            while (await reader.ReadAsync())
+            {
+                var student = new Student
+                {
+                    StudentID = reader.GetInt32(reader.GetOrdinal("StudentID")),
+                    StudentName = reader.GetString(reader.GetOrdinal("StudentName")),
+                    StudentSurename = reader.GetString(reader.GetOrdinal("StudentSurename")),
+                    StudentEmail = reader.GetString(reader.GetOrdinal("StudentEmail"))
+                };
+                students.Add(student);
+            }
+
+            return students;
+        }
+
+        public async Task<int> CreateAsync(Student student)
+        {
+            const string sql = """
+                               INSERT INTO dbo.Students (StudentName, StudentSurename, StudentEmail) 
+                               VALUES (@StudentName, @StudentSurename, @StudentEmail);
+                               SELECT SCOPE_IDENTITY();
+                               """;
+
+            await using var connection = new SqlConnection(_connectionString);
+            await using var command = new SqlCommand(sql, connection);
+            command.Parameters.AddWithValue("@StudentName", student.StudentName);
+            command.Parameters.AddWithValue("@StudentSurename", student.StudentSurename);
+            command.Parameters.AddWithValue("@StudentEmail", student.StudentEmail);
+            await connection.OpenAsync();
+            var result = await command.ExecuteScalarAsync();
+            return Convert.ToInt32(result);
+        }
+
+        public async  Task DeleteAsync(int id)
+        {
+            const string sql = """
+                               DELETE FROM dbo.Students
+                               WHERE StudentID = @StudentID;
+                               """;
+            await using var connection = new SqlConnection(_connectionString);
+            await using var command = new SqlCommand(sql, connection);
+
+            command.Parameters.RemoveAt("@StudentAt", id);
+            await connection.OpenAsync();
+            var result = await command.ExecuteNonQueryAsync();
+
+        
+        }
+
+        public async Task UpdateAsync(Student student)
+        {
+            const string sql = """
+                UPDATE dbo.Students SET StudentName = @StudentName, StudentSurname = @StudentSurname, 
+                StudentEmail = @StudentEmail WHERE StudentID = @StudentID
+                """;
+            await using var connection = new SqlConnection(_connectionString);
+            await using var command = new SqlCommand(sql, connection);
+            command.Parameters.AddWithValue("@StudentID", student.StudentID);
+            command.Parameters.AddWithValue("@StudentName", student.StudentName);
+            command.Parameters.AddWithValue("@StudentSurename", student.StudentSurename);
+            command.Parameters.AddWithValue("@StudentEmail", student.StudentEmail);
+            await connection.OpenAsync();
+            await command.ExecuteNonQueryAsync();
+        }
+    }
+}
